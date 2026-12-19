@@ -681,8 +681,25 @@ struct AudioPlayer {
         sync_loop_ui();
     }
 
+
+    void sync_dwm_titlebar() {
+        if (!hwnd) return;
+        using DwmSetWindowAttributeFn = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+        HMODULE dwm = LoadLibraryA("dwmapi.dll");
+        if (!dwm) return;
+        auto fn = reinterpret_cast<DwmSetWindowAttributeFn>(
+            GetProcAddress(dwm, "DwmSetWindowAttribute"));
+        if (fn) {
+            BOOL dark = dark_mode ? TRUE : FALSE;
+            constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_ATTR = 20;
+            fn(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_ATTR, &dark, sizeof(dark));
+        }
+        FreeLibrary(dwm);
+    }
+
     void apply_theme(bool dark, bool persist = true) {
         dark_mode = dark;
+        sync_dwm_titlebar();
         if (persist) {
             PlayerConfig cfg;
             cfg.dark_mode = dark_mode;
@@ -1839,13 +1856,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     RegisterClassExA(&wc);
 
     HWND hwnd = CreateWindowExA(
-        0, wc.lpszClassName, "BMP MP3 Player",
+        0, wc.lpszClassName, "BMP Mp3 Player",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT, 460, 370,
         nullptr, nullptr, hInstance, &player);
 
     if (!hwnd) return 1;
 
+    SetWindowTextA(hwnd, "BMP Mp3 Player");
     ShowWindow(hwnd, nCmdShow);
     UpdateWindow(hwnd);
 
