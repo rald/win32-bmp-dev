@@ -962,21 +962,117 @@ struct AudioPlayer {
     }
 
     void move_selected(int delta) {
+        if (delta == 0 || playlist.empty()) return;
         std::vector<int> selected = get_selected_indices();
         if (selected.empty()) return;
-        int sel = selected.front();
-        int target = sel + delta;
-        if (sel < 0 || target < 0 || sel >= static_cast<int>(playlist.size()) || target >= static_cast<int>(playlist.size())) {
-            return;
+
+        const int n = static_cast<int>(playlist.size());
+        std::sort(selected.begin(), selected.end());
+        selected.erase(std::unique(selected.begin(), selected.end()), selected.end());
+
+        std::vector<bool> is_sel(static_cast<size_t>(n), false);
+        for (int idx : selected) {
+            if (idx >= 0 && idx < n) is_sel[static_cast<size_t>(idx)] = true;
         }
 
-        std::swap(playlist[sel], playlist[target]);
-        if (current_index == sel) current_index = target;
-        else if (current_index == target) current_index = sel;
+        std::vector<int> new_pos_for_old(static_cast<size_t>(n), -1);
+        std::vector<PlaylistItem> next_playlist(static_cast<size_t>(n));
+        std::vector<bool> occupied(static_cast<size_t>(n), false);
+
+        if (delta < 0) {
+            int i = 0;
+            while (i < n) {
+                if (!is_sel[static_cast<size_t>(i)]) {
+                    ++i;
+                    continue;
+                }
+                int start = i;
+                while (i < n && is_sel[static_cast<size_t>(i)]) ++i;
+                int end = i;
+
+                int dest = start - 1;
+                while (dest >= 0 && occupied[static_cast<size_t>(dest)]) --dest;
+                if (dest < 0) dest = start;
+
+                for (int k = start; k < end; ++k) {
+                    int target = dest + (k - start);
+                    next_playlist[static_cast<size_t>(target)] = playlist[static_cast<size_t>(k)];
+                    occupied[static_cast<size_t>(target)] = true;
+                    new_pos_for_old[static_cast<size_t>(k)] = target;
+                }
+            }
+        } else {
+            int i = n - 1;
+            while (i >= 0) {
+                if (!is_sel[static_cast<size_t>(i)]) {
+                    --i;
+                    continue;
+                }
+                int end = i + 1;
+                while (i >= 0 && is_sel[static_cast<size_t>(i)]) --i;
+                int start = i + 1;
+                int len = end - start;
+
+                int anchor = end;
+                while (anchor < n && occupied[static_cast<size_t>(anchor)]) ++anchor;
+                int dest = (anchor < n) ? (anchor - len + 1) : start;
+
+                for (int k = start; k < end; ++k) {
+                    int target = dest + (k - start);
+                    next_playlist[static_cast<size_t>(target)] = playlist[static_cast<size_t>(k)];
+                    occupied[static_cast<size_t>(target)] = true;
+                    new_pos_for_old[static_cast<size_t>(k)] = target;
+                }
+            }
+        }
+
+        int src = 0;
+        for (int dst = 0; dst < n; ++dst) {
+            if (occupied[static_cast<size_t>(dst)]) continue;
+            while (src < n && is_sel[static_cast<size_t>(src)]) ++src;
+            if (src < n) {
+                next_playlist[static_cast<size_t>(dst)] = playlist[static_cast<size_t>(src)];
+                new_pos_for_old[static_cast<size_t>(src)] = dst;
+                ++src;
+            }
+        }
+
+        bool changed = false;
+        for (int old_idx = 0; old_idx < n; ++old_idx) {
+            if (new_pos_for_old[static_cast<size_t>(old_idx)] != old_idx) {
+                changed = true;
+                break;
+            }
+        }
+        if (!changed) return;
+
+        playlist.swap(next_playlist);
+
+        if (current_index >= 0 && current_index < n) {
+            current_index = new_pos_for_old[static_cast<size_t>(current_index)];
+        }
+        if (shuffle_enabled && shuffle_order.size() == static_cast<size_t>(n)) {
+            for (int& idx : shuffle_order) {
+                if (idx >= 0 && idx < n) {
+                    idx = new_pos_for_old[static_cast<size_t>(idx)];
+                }
+            }
+        }
 
         refresh_listbox();
+
         SendMessageA(list_box, LB_SETSEL, FALSE, -1);
-        SendMessageA(list_box, LB_SETSEL, TRUE, target);
+        int first_moved = -1;
+        for (int old_idx : selected) {
+            if (old_idx >= 0 && old_idx < n) {
+                int moved_idx = new_pos_for_old[static_cast<size_t>(old_idx)];
+                SendMessageA(list_box, LB_SETSEL, TRUE, moved_idx);
+                if (first_moved == -1 || moved_idx < first_moved) first_moved = moved_idx;
+            }
+        }
+        if (first_moved >= 0) {
+            SendMessageA(list_box, LB_SETANCHORINDEX, first_moved, 0);
+        }
     }
 
     void clear_playlist() {
