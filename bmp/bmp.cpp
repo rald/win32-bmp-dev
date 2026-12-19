@@ -697,9 +697,23 @@ struct AudioPlayer {
         FreeLibrary(dwm);
     }
 
+    void sync_listbox_scrollbar_theme() {
+        if (!list_box) return;
+        using SetWindowThemeFn = HRESULT(WINAPI*)(HWND, LPCWSTR, LPCWSTR);
+        HMODULE uxtheme = LoadLibraryA("uxtheme.dll");
+        if (!uxtheme) return;
+        auto fn = reinterpret_cast<SetWindowThemeFn>(
+            GetProcAddress(uxtheme, "SetWindowTheme"));
+        if (fn) {
+            fn(list_box, dark_mode ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+        }
+        FreeLibrary(uxtheme);
+    }
+
     void apply_theme(bool dark, bool persist = true) {
         dark_mode = dark;
         sync_dwm_titlebar();
+        sync_listbox_scrollbar_theme();
         if (persist) {
             PlayerConfig cfg;
             cfg.dark_mode = dark_mode;
